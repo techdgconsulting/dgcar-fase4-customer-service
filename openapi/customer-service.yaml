@@ -69,7 +69,7 @@ paths:
       parameters:
         - {name: apos, in: query, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Até 100 reservas pendentes, com cliente, veículo e data de criação.}
+        '200': {description: "Até 100 reservas pendentes, com cliente, veículo e data de criação."}
         '400': {description: Cursor inválido.}
         '401': {description: Credencial inválida ou ausente.}
         '503': {description: Banco indisponível.}
@@ -181,7 +181,7 @@ paths:
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil sem permissão.}
         '404': {description: Cliente não encontrado.}
-        '409': {description: CEP ausente ou inválido, ou cadastro alterado durante a consulta.}
+        '409': {description: "CEP ausente ou inválido, ou cadastro alterado durante a consulta."}
         '503': {description: Endereço não obtido do provedor ou banco indisponível.}
   /v1/clientes:
     get:
@@ -204,7 +204,7 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/Cliente'}
-        '400': {description: Parâmetros inválidos, desconhecidos ou duplicados.}
+        '400': {description: "Parâmetros inválidos, desconhecidos ou duplicados."}
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil sem permissão.}
         '503': {description: Banco indisponível.}
@@ -265,7 +265,7 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/Veiculo'}
-        '400': {description: Parâmetros inválidos, desconhecidos ou duplicados.}
+        '400': {description: "Parâmetros inválidos, desconhecidos ou duplicados."}
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil sem permissão.}
         '503': {description: Banco indisponível.}
@@ -446,7 +446,7 @@ paths:
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil sem permissão.}
         '404': {description: Cliente não encontrado ou operação indisponível.}
-        '409': {description: Cliente possui veículo, ordem ou reserva de abertura ativa.}
+        '409': {description: "Cliente possui veículo, ordem ou reserva de abertura ativa."}
         '503': {description: Banco ou consulta ao OS indisponível.}
     put:
       summary: Atualiza nome, telefone e e-mail do cliente
@@ -639,7 +639,7 @@ paths:
                 properties:
                   elegivel: {type: boolean}
         '400': {description: Identificador fora do intervalo suportado.}
-        '401': {description: Token ausente, inválido ou expirado.}
+        '401': {description: "Token ausente, inválido ou expirado."}
         '403': {description: Perfil sem permissão.}
         '404': {description: Caminho inválido.}
         '405': {description: Método não permitido.}
