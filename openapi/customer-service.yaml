@@ -1,0 +1,700 @@
+openapi: 3.0.3
+info:
+  title: Customer Service — consulta local
+  version: 0.1.0
+  description: API experimental vinculada ao loopback, exige token de ATENDENTE ou GESTOR.
+servers:
+  - url: http://127.0.0.1:8083
+paths:
+  /interno/v1/clientes/{clienteId}/veiculos/{veiculoId}/dados-os:
+    get:
+      summary: Consulta dados cadastrais necessários à OS
+      description: Disponível quando CUSTOMER_OS_CONSULTA_TOKEN está configurado. Retorna 404 para veículo sem vínculo com o cliente.
+      security: [{consultaOsToken: []}]
+      parameters:
+        - {name: clienteId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: veiculoId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: Dados atuais do cliente e veículo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clienteId, clienteNome, clienteDocumento, veiculoId, veiculoPlaca, marca, modelo, ano]
+                properties:
+                  clienteId: {type: integer, format: int64}
+                  clienteNome: {type: string}
+                  clienteDocumento: {type: string, nullable: true}
+                  veiculoId: {type: integer, format: int64}
+                  veiculoPlaca: {type: string}
+                  marca: {type: string, nullable: true}
+                  modelo: {type: string, nullable: true}
+                  ano: {type: integer, nullable: true}
+        '401': {description: Credencial ausente ou inválida.}
+        '404': {description: Rota desabilitada ou vínculo não encontrado.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/reservas-abertura/{requisicaoId}/cancelamento:
+    post:
+      summary: Cancela reserva pendente com vínculos conferidos
+      description: Operação interna restrita ao coordenador de reconciliação, após fechamento durável da abertura no OS. Não habilita exclusão nem dispensa a coordenação.
+      security: [{reservaCancelamentoToken: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clienteId, veiculoId]
+              properties:
+                clienteId: {type: integer, format: int64, minimum: 1}
+                veiculoId: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Reserva cancelada ou cancelamento idêntico repetido.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Credencial inválida ou ausente.}
+        '404': {description: Reserva ausente ou operação desativada.}
+        '409': {description: Vínculo divergente ou reserva confirmada.}
+        '413': {description: Corpo excede limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/reservas-abertura/pendentes:
+    get:
+      summary: Lista reservas pendentes para investigação operacional
+      description: Consulta interna paginada por UUID. A presença na lista não comprova que não exista OS e não autoriza cancelamento.
+      security: [{reservaToken: []}]
+      parameters:
+        - {name: apos, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Até 100 reservas pendentes, com cliente, veículo e data de criação.}
+        '400': {description: Cursor inválido.}
+        '401': {description: Credencial inválida ou ausente.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/reservas-abertura/{requisicaoId}:
+    parameters:
+      - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Consulta reserva de abertura
+      security: [{reservaToken: []}]
+      responses:
+        '200': {description: Reserva encontrada.}
+        '401': {description: Credencial inválida ou ausente.}
+        '404': {description: Reserva não encontrada ou API desativada.}
+        '503': {description: Banco indisponível.}
+    put:
+      summary: Reserva idempotentemente cliente e veículo para abertura de OS
+      security: [{reservaToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clienteId, veiculoId]
+              properties:
+                clienteId: {type: integer, format: int64, minimum: 1}
+                veiculoId: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Reserva criada ou repetida; inclui estado e identificadores.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Credencial inválida ou ausente.}
+        '409': {description: Reserva conflitante.}
+        '413': {description: Corpo excede 4096 bytes.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '422': {description: Cliente ou veículo indisponível.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/reservas-abertura/{requisicaoId}/confirmacao:
+    post:
+      summary: Confirma idempotentemente a OS criada
+      security: [{reservaToken: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [osId]
+              properties:
+                osId: {type: string, format: uuid}
+      responses:
+        '200': {description: Reserva confirmada ou confirmação repetida.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Credencial inválida ou ausente.}
+        '404': {description: Reserva não encontrada ou API desativada.}
+        '409': {description: Confirmação conflitante.}
+        '413': {description: Corpo excede 4096 bytes.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/clientes/enderecos/reprocessamento:
+    post:
+      summary: Reprocessa uma página de endereços ausentes
+      description: ATENDENTE ou GESTOR. Processa até 20 clientes por chamada, sem corpo. Resultados NAO_OBTIDO podem ser tentados novamente repetindo a página; a operação não é uma transação única.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: aposId, in: query, schema: {type: integer, format: int64, minimum: 0, default: 0}}
+        - {name: limite, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 10}}
+      responses:
+        '200':
+          description: Resultado por cliente e cursor para a próxima página.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resultados, haMais, proximoAposId]
+                properties:
+                  haMais: {type: boolean}
+                  proximoAposId: {type: integer, format: int64, nullable: true}
+                  resultados:
+                    type: array
+                    items:
+                      type: object
+                      required: [clienteId, resultado]
+                      properties:
+                        clienteId: {type: integer, format: int64}
+                        resultado: {type: string, enum: [ATUALIZADO, JA_PREENCHIDO, SEM_CEP_VALIDO, NAO_OBTIDO, ALTERADO_CONCORRENTEMENTE]}
+        '400': {description: Paginação ou corpo inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível; resultados anteriores podem ter sido gravados.}
+  /v1/clientes/{id}/endereco/atualizacao:
+    post:
+      summary: Atualiza o endereço a partir do CEP cadastrado
+      description: ATENDENTE ou GESTOR. Consulta o provedor com o CEP existente e preserva os dados atuais se não houver resposta válida. Corpo vazio.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Endereço atualizado.}
+        '400': {description: Identificador ou corpo inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado.}
+        '409': {description: CEP ausente ou inválido, ou cadastro alterado durante a consulta.}
+        '503': {description: Endereço não obtido do provedor ou banco indisponível.}
+  /v1/clientes:
+    get:
+      summary: Lista clientes por identificador crescente
+      description: Sem parâmetros, retorna todos os clientes. Com aposId ou limite, retorna uma página; para continuar, informe em aposId o último identificador recebido.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: aposId
+          in: query
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+        - name: limite
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Lista de clientes sem cache.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Cliente'}
+        '400': {description: Parâmetros inválidos, desconhecidos ou duplicados.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível.}
+    post:
+      summary: Cadastra cliente no modelo local atual
+      description: CPF ou CNPJ é validado e normalizado. Endereço informado tem prioridade; sem ele, o CEP é consultado no ViaCEP. Falha na consulta não impede o cadastro e deixa CEP e endereço nulos.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [documento, nome, email]
+              properties:
+                documento: {type: string, minLength: 11, maxLength: 18}
+                nome: {type: string, minLength: 2, maxLength: 100}
+                telefone: {type: string, maxLength: 20, nullable: true}
+                email: {type: string, maxLength: 100}
+                cep: {type: string, maxLength: 9, nullable: true}
+                logradouro: {type: string, maxLength: 200, nullable: true}
+                bairro: {type: string, maxLength: 100, nullable: true}
+                cidade: {type: string, maxLength: 100, nullable: true}
+                uf: {type: string, maxLength: 2, nullable: true}
+      responses:
+        '201':
+          description: Cliente criado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cliente'}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Documento já cadastrado.}
+        '413': {description: Corpo maior que 4096 bytes.}
+        '415': {description: Conteúdo não é application/json.}
+        '503': {description: Banco indisponível.}
+  /v1/veiculos:
+    get:
+      summary: Lista veículos por identificador crescente
+      description: Sem parâmetros, retorna todos os veículos. Com aposId ou limite, retorna uma página; para continuar, informe em aposId o último identificador recebido.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: aposId
+          in: query
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+        - name: limite
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Lista de veículos sem cache.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Veiculo'}
+        '400': {description: Parâmetros inválidos, desconhecidos ou duplicados.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível.}
+    post:
+      summary: Cadastra veículo vinculado a cliente existente
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clienteId, placa, marca, modelo, ano]
+              properties:
+                clienteId: {type: integer, format: int64, minimum: 1}
+                placa: {type: string, pattern: '^[A-Za-z]{3}-?[0-9][A-Za-z0-9][0-9]{2}$'}
+                marca: {type: string, minLength: 2, maxLength: 50}
+                modelo: {type: string, minLength: 2, maxLength: 100}
+                ano: {type: integer, minimum: 1900, maximum: 2100}
+      responses:
+        '201':
+          description: Veículo criado.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Veiculo'}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente inexistente.}
+        '409': {description: Placa duplicada.}
+        '413': {description: Corpo maior que 4096 bytes.}
+        '415': {description: Conteúdo não é application/json.}
+        '503': {description: Banco indisponível.}
+  /v1/veiculos/cliente/{clienteId}:
+    get:
+      summary: Lista veículos de um cliente por identificador crescente
+      description: Sem parâmetros de paginação, retorna todos os veículos do cliente. Com aposId ou limite, retorna uma página. Uma lista vazia também é retornada quando não há veículos vinculados ao cliente informado.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: aposId
+          in: query
+          schema: {type: integer, format: int64, minimum: 0, default: 0}
+        - name: limite
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Lista de veículos do cliente sem cache.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Veiculo'}
+        '400': {description: Identificador ou parâmetros inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível.}
+  /v1/veiculos/{id}:
+    delete:
+      summary: Exclui veículo sem vínculo com ordem de serviço
+      description: Disponível para ATENDENTE e GESTOR quando a integração com OS está configurada. Reservas pendentes ou confirmadas também impedem a exclusão.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '204': {description: Veículo excluído.}
+        '400': {description: Identificador ou requisição inválida.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Veículo não encontrado ou operação indisponível.}
+        '409': {description: Veículo possui ordem de serviço ou reserva de abertura ativa.}
+        '503': {description: Banco ou consulta ao OS indisponível.}
+    put:
+      summary: Atualiza marca, modelo e ano do veículo
+      description: Placa e cliente vinculado são preservados. O corpo completo da Fase 3 também é aceito; placa e clienteId devem ser informados juntos e são validados sem alterar o vínculo.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [marca, modelo, ano]
+              properties:
+                marca: {type: string, minLength: 2, maxLength: 50}
+                modelo: {type: string, minLength: 2, maxLength: 100}
+                ano: {type: integer, minimum: 1900, maximum: 2100}
+                placa: {type: string, pattern: '^[A-Za-z]{3}-?[0-9][A-Za-z0-9][0-9]{2}$'}
+                clienteId: {type: integer, format: int64}
+      responses:
+        '200':
+          description: Veículo atualizado; resposta sem cache.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Veiculo'}
+        '400': {description: Identificador ou dados inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Veículo não encontrado ou caminho inválido.}
+        '413': {description: Corpo maior que 4096 bytes.}
+        '415': {description: Conteúdo não é application/json.}
+        '503': {description: Banco indisponível.}
+    get:
+      summary: Consulta veículo por identificador
+      description: Registros anteriores à migration podem ter marca, modelo e ano nulos.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Veículo encontrado; resposta sem cache.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Veiculo'}
+        '400': {description: Identificador fora do intervalo suportado.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Veículo não encontrado ou caminho inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/veiculos/placa/{placa}:
+    get:
+      summary: Consulta veículo pela placa
+      description: Disponível para ATENDENTE e GESTOR; aceita placa antiga ou Mercosul, com hífen opcional.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: placa
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[A-Za-z]{3}-?[0-9][A-Za-z0-9][0-9]{2}$'}
+      responses:
+        '200':
+          description: Veículo encontrado; resposta sem cache.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Veiculo'}
+        '400': {description: Placa inválida.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Veículo não encontrado ou caminho inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/clientes/{id}:
+    delete:
+      summary: Exclui cliente sem veículo ou ordem de serviço vinculados
+      description: Disponível para ATENDENTE e GESTOR quando a integração com OS está configurada. Reservas de abertura ativas também impedem a exclusão.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '204': {description: Cliente excluído.}
+        '400': {description: Identificador ou requisição inválida.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado ou operação indisponível.}
+        '409': {description: Cliente possui veículo, ordem ou reserva de abertura ativa.}
+        '503': {description: Banco ou consulta ao OS indisponível.}
+    put:
+      summary: Atualiza nome, telefone e e-mail do cliente
+      description: Documento, CEP e status são preservados. Telefone omitido ou nulo é removido. O corpo completo da Fase 3 também é aceito; o documento é obrigatório quando o CEP for informado, e ambos são validados sem alterar o cadastro.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nome, email]
+              properties:
+                nome: {type: string, minLength: 2, maxLength: 100}
+                telefone: {type: string, maxLength: 20, nullable: true}
+                email: {type: string, maxLength: 100}
+                documento: {type: string, pattern: '^[0-9./-]{11,18}$'}
+                cep: {type: string, pattern: '^$|^[0-9-]{8,9}$', nullable: true}
+      responses:
+        '200':
+          description: Cliente atualizado; resposta sem cache.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cliente'}
+        '400': {description: Identificador ou dados inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado ou caminho inválido.}
+        '413': {description: Corpo maior que 4096 bytes.}
+        '415': {description: Conteúdo não é application/json.}
+        '503': {description: Banco indisponível.}
+    get:
+      summary: Consulta cliente por identificador
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Cliente encontrado; resposta sem cache.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cliente'}
+        '400': {description: Identificador fora do intervalo suportado.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado.}
+        '503': {description: Banco indisponível.}
+  /v1/clientes/{id}/documento:
+    post:
+      summary: Associa documento a cadastro de cliente anterior
+      description: Não substitui documento existente. Repetir o mesmo documento é idempotente.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [documento]
+              properties:
+                documento: {type: string, minLength: 11, maxLength: 18}
+      responses:
+        '200': {description: Documento associado ou já associado ao mesmo cliente.}
+        '400': {description: Identificador ou documento inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado ou caminho inválido.}
+        '409': {description: Documento pertencente a outro cliente ou cliente com documento diferente.}
+        '413': {description: Corpo maior que 4096 bytes.}
+        '415': {description: Conteúdo não é application/json.}
+        '503': {description: Banco indisponível.}
+  /v1/clientes/{id}/inativacao:
+    post:
+      summary: Inativa o cadastro do cliente
+      description: Operação idempotente. A inativação não exclui dados nem garante bloqueio imediato de tokens já emitidos.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Estado inativo e indicador de alteração.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, alterado]
+                properties:
+                  status: {type: string, enum: [INATIVO]}
+                  alterado: {type: boolean}
+        '400': {description: Identificador fora do intervalo suportado.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado ou caminho inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/clientes/documento/{documento}:
+    get:
+      summary: Consulta cliente por CPF ou CNPJ
+      description: Informe CPF ou CNPJ válido com ou sem formatação. Na URL, a barra do CNPJ deve ser codificada como %2F; a passagem por proxies ainda precisa ser validada.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documento
+          in: path
+          required: true
+          schema: {type: string, minLength: 11, maxLength: 18}
+      responses:
+        '200':
+          description: Cliente encontrado; resposta sem cache.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cliente'}
+        '400': {description: Documento inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cliente não encontrado ou formato não reconhecido.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/clientes/{clienteId}/contato:
+    get:
+      summary: Consulta local do e-mail para serviço autorizado
+      description: Habilitada apenas quando CUSTOMER_INTERNAL_TOKEN é configurado. O e-mail de contato é obrigatório.
+      security:
+        - serviceToken: []
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Contato atual, sem cache.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [clienteId, email]
+                properties:
+                  clienteId: {type: integer, format: int64}
+                  email: {type: string, maxLength: 100}
+        '400': {description: Identificador fora do intervalo suportado.}
+        '401': {description: Credencial de serviço ausente ou inválida.}
+        '404': {description: Cliente inexistente ou consulta desabilitada.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/clientes/{clienteId}/veiculos/{veiculoId}/elegibilidade:
+    get:
+      summary: Verifica cliente ativo e vínculo do veículo para abertura da OS
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: clienteId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: veiculoId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Resultado da consulta.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [elegivel]
+                properties:
+                  elegivel: {type: boolean}
+        '400': {description: Identificador fora do intervalo suportado.}
+        '401': {description: Token ausente, inválido ou expirado.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Caminho inválido.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+components:
+  schemas:
+    Veiculo:
+      type: object
+      required: [id, clienteId, clienteNome, placa, marca, modelo, ano]
+      properties:
+        id: {type: integer, format: int64}
+        clienteId: {type: integer, format: int64}
+        clienteNome: {type: string}
+        placa: {type: string}
+        marca: {type: string, nullable: true}
+        modelo: {type: string, nullable: true}
+        ano: {type: integer, nullable: true}
+    Cliente:
+      type: object
+      required: [id, documento, tipoDocumento, nome, telefone, email, cep, status, statusCliente]
+      properties:
+        id: {type: integer, format: int64}
+        documento: {type: string, nullable: true, description: CPF ou CNPJ formatado na resposta; armazenado normalizado.}
+        tipoDocumento: {type: string, enum: [CPF, CNPJ], nullable: true}
+        nome: {type: string}
+        telefone: {type: string, nullable: true}
+        email: {type: string}
+        statusCliente: {type: string, enum: [ATIVO, INATIVO]}
+        cep: {type: string, nullable: true}
+        status: {type: string, enum: [ATIVO, INATIVO]}
+        logradouro: {type: string, nullable: true}
+        bairro: {type: string, nullable: true}
+        cidade: {type: string, nullable: true}
+        uf: {type: string, nullable: true}
+  securitySchemes:
+    consultaOsToken:
+      type: apiKey
+      in: header
+      name: X-DGCar-Service-Token
+      description: Credencial exclusiva CUSTOMER_OS_CONSULTA_TOKEN.
+    reservaCancelamentoToken:
+      type: apiKey
+      in: header
+      name: X-DGCar-Service-Token
+      description: Credencial exclusiva CUSTOMER_OS_CANCELAMENTO_TOKEN.
+    reservaToken:
+      type: apiKey
+      in: header
+      name: X-DGCar-Service-Token
+      description: Credencial exclusiva CUSTOMER_OS_ABERTURAS_TOKEN.
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-DGCar-Service-Token
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

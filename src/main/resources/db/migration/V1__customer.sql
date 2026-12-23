@@ -1,0 +1,5 @@
+CREATE TABLE customer_clientes (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, nome VARCHAR(200) NOT NULL CHECK(length(trim(nome))>0), status VARCHAR(10) NOT NULL CHECK(status IN ('ATIVO','INATIVO')), versao BIGINT NOT NULL CHECK(versao>0));
+CREATE TABLE customer_veiculos (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, cliente_id BIGINT NOT NULL REFERENCES customer_clientes(id), placa VARCHAR(10) NOT NULL UNIQUE CHECK(length(trim(placa))>0));
+CREATE TABLE customer_status_historico (cliente_id BIGINT NOT NULL REFERENCES customer_clientes(id), versao BIGINT NOT NULL, status VARCHAR(10) NOT NULL, registrado_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(cliente_id,versao));
+CREATE TABLE customer_outbox (id UUID PRIMARY KEY, cliente_id BIGINT NOT NULL REFERENCES customer_clientes(id), status VARCHAR(10) NOT NULL, versao BIGINT NOT NULL, correlation_id UUID NOT NULL, ocorrido_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, publicado_em TIMESTAMPTZ);
+CREATE INDEX customer_outbox_pendente ON customer_outbox(ocorrido_em) WHERE publicado_em IS NULL;
