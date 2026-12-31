@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer
+  labels: {app.kubernetes.io/name: customer}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: customer}
+  template:
+    metadata:
+      labels: {app: customer, app.kubernetes.io/name: customer}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: customer
+          image: dgcar/customer:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8083}
+            - {name: health, containerPort: 8087}
+          env:
+            - {name: CUSTOMER_HEALTH_ENABLED, value: "true"}
+            - {name: CUSTOMER_HTTP_LOCAL, value: "true"}
+            - {name: CUSTOMER_HTTP_BIND, value: "0.0.0.0"}
+            - {name: CUSTOMER_PUBLIC_KEY_FILE, value: /var/run/dgcar/public.pem}
+            - {name: CUSTOMER_TOKEN_ISSUER, value: identity-local}
+            - {name: CUSTOMER_TOKEN_AUDIENCE, value: dgcar-local}
+            - {name: CUSTOMER_TOKEN_KEY_ID, value: teste}
+            - name: CUSTOMER_OS_ABERTURAS_TOKEN
+              valueFrom: {secretKeyRef: {name: customer-reserva-abertura, key: token}}
+            - name: CUSTOMER_OS_CONSULTA_TOKEN
+              valueFrom: {secretKeyRef: {name: customer-consulta-os, key: token, optional: true}}
+            - name: CUSTOMER_JDBC_URL
+              valueFrom: {secretKeyRef: {name: customer-conexoes, key: jdbc-url}}
+            - name: CUSTOMER_DB_USER
+              valueFrom: {secretKeyRef: {name: customer-conexoes, key: db-user}}
+            - name: CUSTOMER_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: customer-conexoes, key: db-password}}
+            - name: CUSTOMER_RABBIT_URI
+              valueFrom: {secretKeyRef: {name: customer-conexoes, key: rabbit-uri}}
+          startupProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+            periodSeconds: 5
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: jwt-publica, mountPath: /var/run/dgcar, readOnly: true}
+      volumes:
+        - name: jwt-publica
+          secret: {secretName: customer-chave-publica}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer
+spec:
+  type: ClusterIP
+  selector: {app: customer}
+  ports:
+    - {name: http, port: 8083, targetPort: http}
